@@ -1,7 +1,7 @@
 ---
 title: "Laboratório de Eng. Elétrica"
 author: "Grupo 1"
-date: 2026-11-2s7
+date: 2026-11-30
 format:
   html:
     toc: true
