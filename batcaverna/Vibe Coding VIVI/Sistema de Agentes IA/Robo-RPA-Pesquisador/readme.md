@@ -1,36 +1,46 @@
-# Pesquisador do Google
+# Pesquisador Web
 
-O script abre o Google Chrome, pesquisa o tema no Google por diferentes
-perspectivas e reúne resultados, trechos das páginas e links de referência.
-Ao final, salva `documento.md` e `relatorio_pesquisa.docx` nesta pasta.
+Programa de terminal com Rich: informe um tema, execute cinco buscas
+temáticas com DDGS, extraia o texto das páginas encontradas e salve relatórios
+Markdown e Word. Não abre navegador e não precisa de FastAPI, LLM ou chave de
+API.
 
-## Requisitos
+## Instalação
 
-```bash
-pip install playwright rich python-docx
-playwright install chrome
+Requer Python 3.10 ou superior e acesso à internet. Use um ambiente virtual
+para não instalar pacotes no Python do sistema.
+
+### Windows (PowerShell)
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe script_web_buscador.py
 ```
 
-Execute o script e informe o tema quando solicitado:
+### Linux (incluindo Garuda)
 
 ```bash
-python script_web_buscador.py
+python -m venv .venv
+./.venv/bin/python -m pip install -r requirements.txt
+./.venv/bin/python script_web_buscador.py
 ```
 
-O Chrome é aberto em modo visível. Se o Google solicitar consentimento ou
-apresentar um bloqueio, resolva-o manualmente no navegador e tente novamente.
-O relatório reúne as páginas que a busca encontrou; confira as referências
-originais e não considere a pesquisa uma garantia de cobertura exaustiva.
+## Executar
 
-### 4. Como transformar em ícone na Área de Trabalho (PyInstaller)
+Digite o tema no terminal. O programa faz cinco buscas diferentes, com até
+cinco resultados por busca, reúne links e trechos e tenta extrair o texto de
+cada página. Os arquivos são gravados em `relatorios/` com nomes exclusivos
+para não sobrescrever pesquisas anteriores.
 
-Para gerar o executável com console visível (para você digitar o assunto no **Rich** e acompanhar os logs em tempo real):
+O texto extraído é limitado a 50.000 caracteres por página. Páginas
+indisponíveis, paywalls e limites temporários dos buscadores podem impedir a
+extração integral. DDGS não exige uma chave, mas precisa de internet e pode
+ser limitado pelos buscadores.
 
-1. No terminal, dentro da pasta onde está o `agentes_copilot_rh.py`, rode:
+Opcionalmente, gere um executável:
 
 ```bash
-pyinstaller --onefile --console --name "Pesquisa_Copilot_RH" agentes_copilot_rh.py
-
-
-(Se tiver um arquivo .ico personalizado, basta adicionar --icon=seu_icone.ico no comando acima).
-2. Vá até a pasta dist/ que foi criada, clique com o botão direito em Pesquisa_Copilot_RH.exe > Mostrar mais opções > Enviar para > Área de trabalho (criar atalho).
+python -m pip install pyinstaller
+pyinstaller --onefile --console --name "Pesquisador_Web" script_web_buscador.py
+```

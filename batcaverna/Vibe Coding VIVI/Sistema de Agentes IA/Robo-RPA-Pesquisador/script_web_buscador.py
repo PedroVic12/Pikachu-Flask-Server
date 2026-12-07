@@ -1,43 +1,39 @@
 from dataclasses import dataclass, field
 from datetime import datetime
+import ipaddress
 from pathlib import Path
+import re
 import sys
-from urllib.parse import quote_plus, urldefrag, urlsplit
+import unicodedata
+from urllib.parse import urldefrag, urlsplit
 
+from ddgs import DDGS
+from ddgs.exceptions import DDGSException
 from docx import Document
-from playwright.sync_api import (
-    Browser,
-    Page,
-    Playwright,
-    TimeoutError as PlaywrightTimeoutError,
-    Error as PlaywrightError,
-    sync_playwright,
-)
 from rich.console import Console
 from rich.panel import Panel
 from rich.prompt import Prompt
 
-
-console = Console()
 
 if getattr(sys, "frozen", False):
     BASE_DIR = Path(sys.executable).parent
 else:
     BASE_DIR = Path(__file__).parent
 
+REPORTS_DIR = BASE_DIR / "relatorios"
+SEARCH_TIMEOUT_SECONDS = 15
+DEFAULT_RESULTS_PER_QUERY = 5
+MAX_CONTENT_CHARS_PER_SOURCE = 50_000
+SEARCH_BACKENDS = ("bing", "auto")
 SEARCH_DIMENSIONS = (
     "",
-    "conceitos fundamentos",
-    "história contexto evolução",
-    "aplicações exemplos casos",
-    "pesquisas estudos dados estatísticas",
-    "benefícios vantagens",
-    "riscos desafios limitações",
-    "legislação normas regulamentação",
-    "tendências perspectivas futuras",
+    "conceitos fundamentos funcionamento",
+    "Brasil situação atual projetos políticas legislação",
+    "benefícios riscos custos impactos",
+    "pesquisas estudos recentes dados tendências",
 )
-RESULTS_PER_QUERY = 3
-MAX_EXCERPT_LENGTH = 5000
+
+console = Console()
 
 
 @dataclass
@@ -45,264 +41,343 @@ class ResearchSource:
     title: str
     url: str
     snippet: str
+    provider: str
     queries: list[str] = field(default_factory=list)
     content: str = ""
+    content_error: str | None = None
+    content_truncated: bool = False
+
+
+@dataclass
+class SearchRun:
+    query: str
+    source_urls: list[str] = field(default_factory=list)
+    error: str | None = None
+
+
+@dataclass
+class ResearchCollection:
+    topic: str
+    generated_at: datetime
+    searches: list[SearchRun]
+    sources: list[ResearchSource]
 
 
 def build_search_queries(topic: str) -> list[str]:
+    cleaned_topic = topic.strip()
+    if not cleaned_topic:
+        raise ValueError("O tema da pesquisa não pode ficar vazio.")
     return [
-        f"{topic} {dimension}".strip()
+        f"{cleaned_topic} {dimension}".strip()
         for dimension in SEARCH_DIMENSIONS
     ]
 
 
-class GoogleResearcher:
-    """Pesquisa resultados públicos do Google usando o Google Chrome."""
+def normalize_public_url(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
 
-    def __init__(self) -> None:
-        self.playwright: Playwright | None = None
-        self.browser: Browser | None = None
-        self.page: Page | None = None
+    url = urldefrag(value.strip())[0]
+    parsed = urlsplit(url)
+    hostname = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not hostname
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        return None
+    if hostname == "localhost" or hostname.endswith((".localhost", ".local")):
+        return None
 
-    def start(self) -> None:
-        console.print("[cyan]Abrindo o Google Chrome para pesquisar no Google...[/cyan]")
-        self.playwright = sync_playwright().start()
-        try:
-            self.browser = self.playwright.chromium.launch(
-                channel="chrome",
-                headless=False,
-            )
-        except PlaywrightError as exc:
-            self.close()
-            raise RuntimeError(
-                "Não foi possível iniciar o Google Chrome. Instale o Chrome "
-                "ou execute `playwright install chrome` e tente novamente."
-            ) from exc
-        self.page = self.browser.new_page()
+    try:
+        address = ipaddress.ip_address(hostname)
+    except ValueError:
+        pass
+    else:
+        if not address.is_global:
+            return None
 
-    def close(self) -> None:
-        try:
-            if self.browser is not None:
-                self.browser.close()
-        finally:
-            if self.playwright is not None:
-                self.playwright.stop()
-            self.page = None
-            self.browser = None
-            self.playwright = None
+    return url
 
-    def _get_page(self) -> Page:
-        if self.page is None:
-            raise RuntimeError("O navegador ainda não foi iniciado.")
-        return self.page
 
-    @staticmethod
-    def _is_web_url(url: str) -> bool:
-        parsed = urlsplit(url)
-        return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
+def _as_text(value: object) -> str:
+    return value.strip() if isinstance(value, str) else ""
 
-    def _read_search_results(self, query: str) -> list[ResearchSource]:
-        page = self._get_page()
-        search_url = f"https://www.google.com/search?q={quote_plus(query)}&num=10"
-        page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
-        try:
-            page.locator("#search").wait_for(state="visible", timeout=15000)
-        except PlaywrightTimeoutError as exc:
-            raise RuntimeError(
-                "O Google não exibiu os resultados. Verifique a conexão, "
-                "eventual pedido de consentimento ou bloqueio da página."
-            ) from exc
 
-        results: list[ResearchSource] = []
-        cards = page.locator("div.MjjYud")
-        for index in range(cards.count()):
-            card = cards.nth(index)
-            heading = card.locator("h3").first
-            if heading.count() == 0:
-                continue
+def collect_research(topic: str) -> ResearchCollection:
+    queries = build_search_queries(topic)
+    search_runs: list[SearchRun] = []
+    sources_by_url: dict[str, ResearchSource] = {}
+    generated_at = datetime.now().astimezone()
 
-            link = heading.locator("xpath=ancestor::a[1]")
-            url = link.get_attribute("href") or ""
-            if not self._is_web_url(url):
-                continue
-
-            title = heading.inner_text().strip()
-            if not title:
-                continue
-            snippet_locator = card.locator("div.VwiC3b").first
-            snippet = (
-                snippet_locator.inner_text().strip()
-                if snippet_locator.count()
-                else ""
-            )
-            results.append(
-                ResearchSource(
-                    title=title,
-                    url=urldefrag(url)[0],
-                    snippet=snippet,
-                    queries=[query],
-                )
-            )
-            if len(results) >= RESULTS_PER_QUERY:
-                break
-        return results
-
-    def _read_source_content(self, source: ResearchSource) -> None:
-        page = self._get_page()
-        try:
-            page.goto(source.url, wait_until="domcontentloaded", timeout=20000)
-            source_title = page.title().strip()
-            if source_title:
-                source.title = source_title
-            body_text = page.locator("body").inner_text(timeout=10000)
-        except PlaywrightTimeoutError as exc:
-            source.content = (
-                f"Não foi possível carregar o conteúdo completo da página: {exc}"
-            )
-            console.print(f"[yellow]Tempo esgotado ao ler {source.url}[/yellow]")
-            return
-        except PlaywrightError as exc:
-            source.content = f"Erro ao acessar a página: {exc}"
-            console.print(f"[yellow]Falha ao ler {source.url}: {exc}[/yellow]")
-            return
-
-        cleaned_text = " ".join(body_text.split())
-        if len(cleaned_text) > MAX_EXCERPT_LENGTH:
-            cleaned_text = cleaned_text[:MAX_EXCERPT_LENGTH].rsplit(" ", 1)[0] + "..."
-        source.content = cleaned_text or "A página não apresentou texto legível."
-
-    def research(self, topic: str) -> list[ResearchSource]:
-        unique_sources: dict[str, ResearchSource] = {}
-        queries = build_search_queries(topic)
-
+    with DDGS(timeout=SEARCH_TIMEOUT_SECONDS) as search_client:
         for index, query in enumerate(queries, start=1):
-            console.print(
-                f"[cyan]Pesquisa {index}/{len(queries)}:[/cyan] {query}"
-            )
-            for result in self._read_search_results(query):
-                existing = unique_sources.get(result.url)
-                if existing is None:
-                    unique_sources[result.url] = result
-                elif query not in existing.queries:
-                    existing.queries.append(query)
+            console.rule(f"[cyan]Pesquisa {index}/{len(queries)}[/cyan]")
+            console.print(query, markup=False)
+            search_run = SearchRun(query=query)
+            backend_errors: list[str] = []
+            for backend in SEARCH_BACKENDS:
+                if len(search_run.source_urls) >= DEFAULT_RESULTS_PER_QUERY:
+                    break
+                try:
+                    results = search_client.text(
+                        query,
+                        region="br-pt",
+                        safesearch="moderate",
+                        max_results=DEFAULT_RESULTS_PER_QUERY,
+                        backend=backend,
+                    )
+                except DDGSException as exc:
+                    backend_errors.append(f"{backend}: {exc}")
+                    continue
 
-        sources = list(unique_sources.values())
-        if not sources:
-            raise RuntimeError(
-                "A pesquisa não encontrou resultados públicos. "
-                "Verifique se o Google carregou normalmente e tente outro tema."
-            )
+                for result in results:
+                    url = normalize_public_url(
+                        result.get("href") or result.get("url")
+                    )
+                    if not url:
+                        continue
 
-        console.print(
-            f"[green]{len(sources)} fontes encontradas; lendo o conteúdo das páginas...[/green]"
-        )
+                    source = sources_by_url.get(url)
+                    if source is None:
+                        source = ResearchSource(
+                            title=_as_text(result.get("title")) or url,
+                            url=url,
+                            snippet=_as_text(result.get("body")),
+                            provider=(
+                                _as_text(result.get("source"))
+                                or _as_text(result.get("provider"))
+                                or backend
+                            ),
+                            queries=[query],
+                        )
+                        sources_by_url[url] = source
+                    else:
+                        if query not in source.queries:
+                            source.queries.append(query)
+                        if not source.snippet:
+                            source.snippet = _as_text(result.get("body"))
+
+                    if url not in search_run.source_urls:
+                        search_run.source_urls.append(url)
+
+            if not search_run.source_urls:
+                search_run.error = "Nenhum backend retornou links válidos."
+                if backend_errors:
+                    search_run.error += " " + " | ".join(backend_errors)
+                console.print(f"[yellow]{search_run.error}[/yellow]")
+            else:
+                console.print(
+                    f"[green]{len(search_run.source_urls)} resultado(s) coletado(s).[/green]"
+                )
+                if backend_errors:
+                    search_run.error = (
+                        "Alguns buscadores não responderam: "
+                        + " | ".join(backend_errors)
+                    )
+                    console.print(f"[yellow]{search_run.error}[/yellow]")
+            search_runs.append(search_run)
+
+        sources = list(sources_by_url.values())
         for index, source in enumerate(sources, start=1):
             console.print(
-                f"[grey62]Fonte {index}/{len(sources)}: {source.title}[/grey62]"
+                f"[cyan]Extraindo conteúdo {index}/{len(sources)}:[/cyan] {source.title}"
             )
-            self._read_source_content(source)
-        return sources
+            try:
+                extracted = search_client.extract(
+                    source.url,
+                    fmt="text_markdown",
+                )
+            except DDGSException as exc:
+                source.content_error = f"Falha ao extrair a página: {exc}"
+                console.print(f"[yellow]{source.content_error}[/yellow]")
+                continue
+
+            content_value = extracted.get("content", "")
+            if isinstance(content_value, bytes):
+                content = content_value.decode("utf-8", errors="replace")
+            else:
+                content = _as_text(content_value)
+
+            if not content:
+                source.content_error = "A página não retornou conteúdo textual."
+                console.print(f"[yellow]{source.content_error}[/yellow]")
+                continue
+            if len(content) > MAX_CONTENT_CHARS_PER_SOURCE:
+                source.content = content[:MAX_CONTENT_CHARS_PER_SOURCE]
+                source.content_truncated = True
+            else:
+                source.content = content
+
+    return ResearchCollection(
+        topic=topic,
+        generated_at=generated_at,
+        searches=search_runs,
+        sources=list(sources_by_url.values()),
+    )
 
 
-def build_markdown_report(topic: str, sources: list[ResearchSource]) -> str:
-    generated_at = datetime.now().astimezone().strftime("%d/%m/%Y %H:%M")
+def _markdown_report(collection: ResearchCollection) -> str:
     lines = [
-        f"# Relatório de pesquisa: {topic}",
+        f"# Relatório de pesquisa: {collection.topic}",
         "",
-        f"- **Gerado em:** {generated_at}",
-        "- **Pesquisa:** Google, acessado pelo Google Chrome.",
-        "- **Escopo:** busca exploratória em conceitos, contexto, aplicações, estudos, benefícios, riscos, legislação e tendências.",
+        f"- **Gerado em:** {collection.generated_at.strftime('%d/%m/%Y %H:%M %Z')}",
+        "- **Mecanismo:** biblioteca DDGS, sem navegador ou chave de API.",
+        f"- **Buscas temáticas realizadas:** {len(collection.searches)}",
+        f"- **Fontes únicas encontradas:** {len(collection.sources)}",
         "",
-        "Este relatório reúne resultados e trechos encontrados nas páginas consultadas. "
-        "Confira as fontes originais para validar contexto, atualização e precisão; "
-        "a busca não garante cobertura exaustiva do tema.",
+        "O relatório reúne trechos dos resultados e conteúdo textual extraído "
+        "das páginas públicas. Páginas indisponíveis, paywalls e limites dos "
+        "buscadores podem impedir a extração integral.",
         "",
-        "## Conteúdo pesquisado",
+        "## Resultados de cada busca",
         "",
     ]
 
-    for index, source in enumerate(sources, start=1):
+    sources_by_url = {source.url: source for source in collection.sources}
+    for index, search in enumerate(collection.searches, start=1):
+        lines.extend([f"### Busca {index}: {search.query}", ""])
+        if search.error:
+            lines.extend([f"> Aviso: {search.error}", ""])
+        if not search.source_urls:
+            lines.extend(["Nenhum link foi coletado para esta busca.", ""])
+            continue
+
+        for result_index, url in enumerate(search.source_urls, start=1):
+            source = sources_by_url[url]
+            lines.append(f"{result_index}. [{source.title}]({source.url})")
+            if source.snippet:
+                lines.append(f"   - **Trecho do buscador:** {source.snippet}")
+        lines.append("")
+
+    lines.extend(["## Conteúdo extraído das fontes", ""])
+    if not collection.sources:
         lines.extend(
             [
-                f"### {index}. {source.title}",
-                "",
-                f"- **Link de referência:** {source.url}",
-                f"- **Buscas relacionadas:** {', '.join(source.queries)}",
-            ]
-        )
-        if source.snippet:
-            lines.append(f"- **Resumo exibido pelo Google:** {source.snippet}")
-        lines.extend(
-            [
-                "",
-                source.content or source.snippet or "Nenhum texto foi extraído desta fonte.",
+                "Nenhuma fonte foi coletada. Consulte os avisos por busca acima.",
                 "",
             ]
         )
 
+    for index, source in enumerate(collection.sources, start=1):
+        lines.extend(
+            [
+                f"### Fonte {index}: {source.title}",
+                "",
+                f"- **Referência:** {source.url}",
+                f"- **Mecanismo informado:** {source.provider}",
+                f"- **Encontrada nas buscas:** {', '.join(source.queries)}",
+                "",
+            ]
+        )
+        if source.content:
+            lines.append(source.content)
+            if source.content_truncated:
+                lines.append(
+                    "\n> O conteúdo foi limitado a "
+                    f"{MAX_CONTENT_CHARS_PER_SOURCE:,} caracteres."
+                )
+        elif source.content_error:
+            lines.append(f"> {source.content_error}")
+        else:
+            lines.append("> Nenhum conteúdo textual foi extraído.")
+        lines.append("")
+
     lines.extend(["## Referências", ""])
-    lines.extend(f"{index}. [{source.title}]({source.url})" for index, source in enumerate(sources, start=1))
+    lines.extend(
+        f"{index}. [{source.title}]({source.url})"
+        for index, source in enumerate(collection.sources, start=1)
+    )
+    if not collection.sources:
+        lines.append("Nenhuma referência foi coletada.")
     lines.append("")
     return "\n".join(lines)
 
 
-def save_report(markdown: str) -> tuple[Path, Path]:
-    markdown_path = BASE_DIR / "documento.md"
-    word_path = BASE_DIR / "relatorio_pesquisa.docx"
-    markdown_path.write_text(markdown, encoding="utf-8")
-
+def _markdown_to_word(markdown: str, destination: Path) -> None:
     document = Document()
     for line in markdown.splitlines():
-        stripped = line.strip()
-        if not stripped:
+        text = line.strip()
+        if not text:
             continue
-        if stripped.startswith("### "):
-            document.add_heading(stripped[4:], level=3)
-        elif stripped.startswith("## "):
-            document.add_heading(stripped[3:], level=2)
-        elif stripped.startswith("# "):
-            document.add_heading(stripped[2:], level=1)
-        elif stripped.startswith("- "):
-            document.add_paragraph(stripped[2:], style="List Bullet")
+        if text.startswith("### "):
+            document.add_heading(text[4:], level=3)
+        elif text.startswith("## "):
+            document.add_heading(text[3:], level=2)
+        elif text.startswith("# "):
+            document.add_heading(text[2:], level=1)
+        elif text.startswith("- "):
+            document.add_paragraph(text[2:], style="List Bullet")
+        elif re.match(r"^\d+\.\s", text):
+            document.add_paragraph(
+                re.sub(r"^\d+\.\s", "", text),
+                style="List Number",
+            )
+        elif text.startswith("> "):
+            document.add_paragraph(text[2:], style="Quote")
         else:
-            document.add_paragraph(stripped)
-    document.save(str(word_path))
+            document.add_paragraph(text)
+    document.save(str(destination))
+
+
+def _topic_slug(topic: str) -> str:
+    normalized = unicodedata.normalize("NFKD", topic)
+    ascii_topic = normalized.encode("ascii", "ignore").decode("ascii").lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_topic).strip("-")
+    return (slug or "pesquisa")[:60]
+
+
+def save_reports(collection: ResearchCollection) -> tuple[Path, Path]:
+    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    timestamp = collection.generated_at.strftime("%Y%m%d_%H%M%S_%f")
+    filename_base = f"{_topic_slug(collection.topic)}_{timestamp}"
+    markdown_path = REPORTS_DIR / f"{filename_base}.md"
+    word_path = REPORTS_DIR / f"{filename_base}.docx"
+    markdown = _markdown_report(collection)
+    markdown_path.write_text(markdown, encoding="utf-8")
+    _markdown_to_word(markdown, word_path)
     return markdown_path, word_path
 
 
 def main() -> int:
     console.print(
         Panel.fit(
-            "[b white]Pesquisador do Google com Google Chrome[/b white]\n"
-            "[cyan]Pesquisa ampla -> fontes e trechos -> Markdown e Word[/cyan]",
+            "[b white]Pesquisador Web[/b white]\n"
+            "[cyan]DDGS -> cinco buscas -> conteúdo das fontes -> Markdown e Word[/cyan]",
             border_style="blue",
         )
     )
-    topic = Prompt.ask("\n[b yellow]Digite o tema que deseja pesquisar[/b yellow]").strip()
+    topic = Prompt.ask(
+        "\n[b yellow]Digite o tema que deseja pesquisar[/b yellow]"
+    ).strip()
     if not topic:
         console.print("[red]Nenhum tema informado. Encerrando.[/red]")
         return 1
 
-    researcher = GoogleResearcher()
     try:
-        researcher.start()
-        sources = researcher.research(topic)
-    except (PlaywrightError, RuntimeError) as exc:
-        console.print(f"[red]Erro durante a pesquisa: {exc}[/red]")
+        collection = collect_research(topic)
+        markdown_path, word_path = save_reports(collection)
+    except DDGSException as exc:
+        console.print(f"[red]Falha no serviço de pesquisa DDGS: {exc}[/red]")
         return 1
-    finally:
-        researcher.close()
-
-    try:
-        markdown_path, word_path = save_report(
-            build_markdown_report(topic, sources)
-        )
     except OSError as exc:
-        console.print(f"[red]Erro ao salvar os documentos: {exc}[/red]")
+        console.print(f"[red]Não foi possível salvar os relatórios: {exc}[/red]")
         return 1
 
-    console.print(f"[green]Markdown gerado:[/green] {markdown_path}")
-    console.print(f"[green]Documento Word gerado:[/green] {word_path}")
+    if collection.sources:
+        console.print(
+            f"\n[green]{len(collection.sources)} fonte(s) única(s) coletada(s).[/green]"
+        )
+    else:
+        console.print(
+            "\n[yellow]Nenhuma fonte retornou. Os relatórios com os avisos "
+            "foram salvos mesmo assim.[/yellow]"
+        )
+    console.print(f"[green]Markdown:[/green] {markdown_path}")
+    console.print(f"[green]Word:[/green] {word_path}")
+    if sys.stdin.isatty():
+        Prompt.ask("\n[b cyan]Processo finalizado. Pressione ENTER para sair[/b cyan]", default="")
     return 0
 
 
