@@ -26,7 +26,7 @@ from reportlab.platypus import (
 
 console = Console()
 
-# pip install --user ddgs requests pillow reportlab python-docx pypdf ollama rich
+# pip install ddgs requests pillow reportlab python-docx pypdf ollama rich
 
 
 # Modelo local no Ollama ("qwen2.5:7b" ou "gemma2:9b")
@@ -167,8 +167,20 @@ def carregar_chunks_documento(
     ext = caminho_arquivo.suffix.lower()
 
     if ext == ".docx":
-        doc = Document(caminho_arquivo)
-        texto_completo = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
+        with caminho_arquivo.open("rb") as arquivo_docx:
+            doc = Document(arquivo_docx)
+
+        blocos = [p.text for p in doc.paragraphs if p.text.strip()]
+        blocos.extend(
+            "\n".join(
+                cell.text
+                for row in tabela.rows
+                for cell in row.cells
+                if cell.text.strip()
+            )
+            for tabela in doc.tables
+        )
+        texto_completo = "\n".join(blocos)
     elif ext == ".pdf":
         reader = PdfReader(caminho_arquivo)
         paginas = [p.extract_text() or "" for p in reader.pages]

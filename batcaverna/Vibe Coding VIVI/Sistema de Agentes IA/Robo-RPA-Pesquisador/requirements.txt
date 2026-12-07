@@ -1,3 +1,7 @@
 ddgs
 rich
 python-docx
+pillow 
+reportlab 
+pypdf 
+ollama 
