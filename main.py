@@ -285,6 +285,7 @@ class FlaskServer:
         self.db = Database()
         self.setup_controllers()
         self.setup_routes()
+        self.version = "V 4.0.3"
     
     def setup_controllers(self):
         self.todo_controller = ControllerFactory.create_controller("todo", self.db)
@@ -293,6 +294,12 @@ class FlaskServer:
     
     def setup_routes(self):
         # TodoList routes
+        @self.app.route('/', methods = ['GET'])
+        def home():
+           # print("Versão atual", self.version)
+            return f"<h1> Pikachu Web Server online! Versão atual: {self.version} </h1>"	
+
+
         @self.app.route('/api/todo', methods=['GET'])
         def get_todo_list():
             tasks = self.todo_controller.read()
