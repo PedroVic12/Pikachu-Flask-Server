@@ -3,6 +3,7 @@ import { Edit3, GripVertical, Plus } from 'lucide-react';
 
 // ========== HELPERS ==========
 import { CATEGORIES, STATUS_COLUMNS } from '../controllers/Repository.jsx';
+import CardHoverPreview, { countLines } from './CardHoverPreview.jsx';
 
 
 
@@ -51,7 +52,10 @@ const ProjectCard = ({ project, onEdit, onDragStart }) => { // Removed React.FC<
     const darkCardBorderClass = categoryInfo.color.split(' ').find(cls => cls.startsWith('dark:border-')) || 'dark:border-gray-700';
 
 
+    const lineCount = countLines(project.content);
+
     return (
+        <CardHoverPreview title={project.title} content={project.content}>
         <div
             draggable
             onDragStart={(e) => onDragStart(e, project)}
@@ -95,9 +99,13 @@ const ProjectCard = ({ project, onEdit, onDragStart }) => { // Removed React.FC<
 
             <div className="flex items-center justify-between font-bold text-sm text-gray-900 dark:text-gray-100 mt-2">
                 <span>{project.updatedAt.toLocaleDateString('pt-BR')}</span>
-                <Edit3 size={12} className="opacity-0 group-hover:opacity-100 transition-opacity" />
+                <span className="flex items-center gap-2">
+                    <span className="text-[10px] font-normal opacity-70" title="Linhas do conteúdo">{lineCount} {lineCount === 1 ? 'linha' : 'linhas'}</span>
+                    <Edit3 size={12} className="opacity-0 group-hover:opacity-100 transition-opacity" />
+                </span>
             </div>
         </div>
+        </CardHoverPreview>
     );
 };
 

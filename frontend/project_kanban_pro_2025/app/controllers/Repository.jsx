@@ -1,5 +1,6 @@
 import * as XLSX from "xlsx";
 import storageController from "./StorageController.js";
+import { sanitizeCell } from "./excelSafe.js";
 
 // ========== CONSTANTS ==========
 export const CATEGORIES = {
@@ -168,17 +169,17 @@ class ProjectRepository {
           ? item.updatedAt
           : new Date(item.updatedAt);
       return {
-        Título: item.title,
-        Status: item.status,
-        ID: item.id,
-        Categoria: item.category || "",
+        Título: sanitizeCell(item.title),
+        Status: sanitizeCell(item.status),
+        ID: sanitizeCell(item.id),
+        Categoria: sanitizeCell(item.category),
         "Criado em": !isNaN(createdAt)
           ? createdAt.toLocaleDateString("pt-BR")
           : "",
         "Atualizado em": !isNaN(updatedAt)
           ? updatedAt.toLocaleDateString("pt-BR")
           : "",
-        Conteúdo: item.content || "",
+        Conteúdo: sanitizeCell(item.content),
       };
     });
 

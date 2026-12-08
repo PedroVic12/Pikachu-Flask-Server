@@ -2,9 +2,9 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import * as XLSX from 'xlsx';
 
-const sanitizeFilename = (title) => {
-  return title.replace(/[^a-zA-Z0-9À-ÿ\s-_]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-') + '.md';
-};
+import { sanitizeCell, safeMarkdownFilename } from '../../../controllers/excelSafe.js';
+
+const sanitizeFilename = (title, id) => safeMarkdownFilename(title, id);
 
 const parseBrazilianDate = (dateVal) => {
   if (!dateVal) return new Date();
@@ -38,7 +38,7 @@ export async function POST(request) {
     // 1. Save markdown files
     for (const project of projects) {
       if (project.title) {
-        const filename = sanitizeFilename(project.title);
+        const filename = sanitizeFilename(project.title, project.id);
         const notePath = path.join(notesDir, filename);
         await fs.writeFile(notePath, project.content || "", 'utf-8');
       }
@@ -46,16 +46,16 @@ export async function POST(request) {
     
     // 2. Prepare export data for Excel sheet
     const exportData = projects.map((item) => {
-      const filename = sanitizeFilename(item.title);
+      const filename = sanitizeFilename(item.title, item.id);
       
       const createdAt = parseBrazilianDate(item.createdAt);
       const updatedAt = parseBrazilianDate(item.updatedAt);
       
       return {
-        Título: item.title,
-        Status: item.status,
-        ID: item.id,
-        Categoria: item.category || "",
+        Título: sanitizeCell(item.title),
+        Status: sanitizeCell(item.status),
+        ID: sanitizeCell(item.id),
+        Categoria: sanitizeCell(item.category),
         "Criado em": !isNaN(createdAt.getTime()) ? createdAt.toLocaleDateString("pt-BR") : "",
         "Atualizado em": !isNaN(updatedAt.getTime()) ? updatedAt.toLocaleDateString("pt-BR") : "",
         // Reference file name in Conteúdo to keep cell lightweight and clean
