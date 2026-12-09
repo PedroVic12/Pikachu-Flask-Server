@@ -10,13 +10,13 @@ https://github.com/SSShooter/mind-elixir-core
 
 ---
 
-## 📅 Data: **04/12/2026** - Sexta Feira
+## 📅 Data: **09/12/2026** - Quarta Feira
 
 *Segunda Feira* = Root Chakra + Academia
 
 - [x] treinamentos
-- [x] Meta de estudos uff
-- [x] Meta de programação github - 40h
+- [x] Meta de Estudos uff
+- [x] Meta de Programação github - 40h
 - [x] Beber dois litros de agua
 - [ ] Meditação e Santo terço do dia
 - [x] Terapia da Vivi
@@ -32,9 +32,11 @@ https://github.com/SSShooter/mind-elixir-core
 
 *Quarta Feira* = Heart Chakra + Homeoffice + Artigo TCC
 
-- [ ] treinamentos
+- [x] treinamentos
 - [ ] Meta de estudos uff
 - [ ] Meta de programação github - 40h
+- [ ] 3 tarefas principais do dia
+- [x] Organização e planejamento
 - [ ] Beber dois litros de agua
 - [ ] Meditação e Santo terço do dia
 
