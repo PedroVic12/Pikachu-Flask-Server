@@ -27,8 +27,8 @@ const parseBrazilianDate = (dateVal) => {
 
 export async function GET() {
   try {
-    const filePath = '/home/pedrov12/Documentos/GitHub/Pikachu-Flask-Server/batcaverna/planilhas/kanban.xlsx';
-    const notesDir = '/home/pedrov12/Documentos/GitHub/Pikachu-Flask-Server/batcaverna/notas';
+    const filePath = process.env.KANBAN_XLSX_PATH || '/home/pedrov12/Documentos/GitHub/Pikachu-Flask-Server/batcaverna/planilhas/kanban.xlsx';
+    const notesDir = process.env.KANBAN_NOTES_DIR || '/home/pedrov12/Documentos/GitHub/Pikachu-Flask-Server/batcaverna/notas';
 
     // Ensure notes directory exists
     await fs.mkdir(notesDir, { recursive: true });

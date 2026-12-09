@@ -1,0 +1,22 @@
+services:
+  kanban:
+    build:
+      context: ../../frontend/project_kanban_pro_2025
+      dockerfile: ../../deploy/monitoramento/kanban.Dockerfile
+    container_name: kanban-pro
+    ports:
+      - "3001:3000"
+    volumes:
+      # planilha e notas ficam no seu disco (não se perdem ao recriar o container)
+      - ../../batcaverna/planilhas:/data/planilhas
+      - ../../batcaverna/notas:/data/notas
+    restart: unless-stopped
+
+  gohan:
+    build:
+      context: ../../../Gohan-treinamentos-web-app/gohan-treinamentos-app
+      dockerfile: ../../Pikachu-Flask-Server/deploy/monitoramento/gohan.Dockerfile
+    container_name: gohan-app
+    ports:
+      - "8080:80"
+    restart: unless-stopped
