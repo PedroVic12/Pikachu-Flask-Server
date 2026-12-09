@@ -2,9 +2,9 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import * as XLSX from 'xlsx';
 
-const sanitizeFilename = (title) => {
-  return title.replace(/[^a-zA-Z0-9À-ÿ\s-_]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-') + '.md';
-};
+import { safeMarkdownFilename } from '../../../controllers/excelSafe.js';
+
+const sanitizeFilename = (title, id) => safeMarkdownFilename(title, id);
 
 const parseBrazilianDate = (dateVal) => {
   if (!dateVal) return new Date();
@@ -54,7 +54,7 @@ export async function GET() {
       const createdAt = parseBrazilianDate(row["Criado em"]).toISOString();
       const updatedAt = parseBrazilianDate(row["Atualizado em"]).toISOString();
       
-      const filename = sanitizeFilename(title);
+      const filename = sanitizeFilename(title, id);
       const notePath = path.join(notesDir, filename);
       
       let content = "";
