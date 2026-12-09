@@ -6,8 +6,7 @@ import { sanitizeCell } from "./excelSafe.js";
 export const CATEGORIES = {
   ons: {
     emoji: "📂",
-    label: "Tarefas PLC ONS",
-    color:
+    label: "JOBS", color:
       "bg-green-300 dark:bg-green-700 hover:bg-emerald-100 dark:hover:bg-emerald-800 text-green-900 dark:text-green-100",
   },
   uff: {
@@ -18,13 +17,13 @@ export const CATEGORIES = {
   },
   python: {
     emoji: "⚙️",
-    label: "Projetos Python",
+    label: "Projetos Programação",
     color:
       "bg-blue-300 dark:bg-blue-700 hover:bg-blue-300 dark:hover:bg-blue-800 text-blue-900 dark:text-blue-100",
   },
   web: {
     emoji: "🚀",
-    label: "MVP de Aplicações Web",
+    label: "MVP Web Apps, Desktop Apps e Bots RPA",
     color:
       "bg-indigo-300 dark:bg-indigo-700 text-indigo-900 dark:text-indigo-100",
   },
@@ -77,7 +76,7 @@ export const STATUS_COLUMNS = {
 
   completed: { id: "completed", title: "CONCLUIDO", emoji: "✅" },
 
-  "ONS - PLC - 2026": { id: "plc", title: CATEGORIES.ons.label, emoji: "🔌" },
+  "JOBS": { id: "plc", title: CATEGORIES.ons.label, emoji: "🔌" },
 
   "uff - 2026": { id: "uff2026", title: CATEGORIES.uff.label, emoji: "🎓" },
 
