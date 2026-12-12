@@ -1,0 +1,1 @@
+Bom dia. Resumi o que fizemos: Kanban com preview, contagem de linhas e correção de caracteres; resumo falado e interface em Lua; arquivos de Docker e monitoramento; e o plano de refatoração do Gohan. Dicas para o fim de semana: deixe no máximo três projetos em andamento, escolha três metas por dia, comece pela faculdade, e inclua descanso na lista.
