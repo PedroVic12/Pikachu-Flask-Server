@@ -10,7 +10,7 @@ https://github.com/SSShooter/mind-elixir-core
 
 ---
 
-## 📅 Data: **09/12/2026** - Quarta Feira
+## 📅 Data: **17/12/2026** - Quinta Feira
 
 *Segunda Feira* = Root Chakra + Academia
 
